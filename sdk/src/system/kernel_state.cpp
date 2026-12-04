@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 
@@ -295,6 +297,133 @@ std::vector<AchievementInfo> KernelState::loaded_achievements() const {
   return achievement_manager_.ListAchievements();
 }
 
+namespace {
+
+// TOML basic string: escape the quote, the backslash and control characters. XDBF strings are
+// UTF-8, which TOML takes as is.
+std::string TomlQuote(std::string_view text) {
+  std::string out;
+  out.reserve(text.size() + 2);
+  out += '"';
+  for (const char ch : text) {
+    const auto c = static_cast<unsigned char>(ch);
+    switch (c) {
+      case '"':
+        out += "\\\"";
+        break;
+      case '\\':
+        out += "\\\\";
+        break;
+      case '\n':
+        out += "\\n";
+        break;
+      case '\r':
+        out += "\\r";
+        break;
+      case '\t':
+        out += "\\t";
+        break;
+      default:
+        if (c < 0x20 || c == 0x7F) {
+          out += fmt::format("\\u{:04X}", c);
+        } else {
+          out += ch;
+        }
+        break;
+    }
+  }
+  out += '"';
+  return out;
+}
+
+// Language suffixes of names.toml keys (label_<language> ...), by XLanguage value.
+constexpr const char* kNamesLanguageKeys[] = {
+    nullptr,    "english", "japanese", "german",   "french", "spanish", "italian",
+    "korean",   "tchinese", "portuguese", "schinese", "polish", "russian",
+};
+static_assert(std::size(kNamesLanguageKeys) == static_cast<size_t>(XLanguage::kMaxLanguages));
+
+// Writes names.toml next to the unlock file (achievements/<TitleID>.toml): every achievement of
+// the title's XDBF with its gamerscore and its name, description and locked text in each language
+// the XDBF has. The unlock file holds only ids and times; store front-ends (PortZone) read names
+// from here, since they cannot open the encrypted, compressed default.xex on the console.
+// Rewritten only when the contents change.
+void WriteAchievementNames(const util::XdbfGameData& db, uint32_t title_id,
+                           const std::filesystem::path& path) {
+  const auto entries = db.GetAchievements();
+  if (entries.empty()) {
+    return;
+  }
+
+  std::vector<XLanguage> languages;
+  for (uint32_t i = 1; i < static_cast<uint32_t>(XLanguage::kMaxLanguages); ++i) {
+    const auto language = static_cast<XLanguage>(i);
+    if (db.GetEntry(util::XdbfSection::kStringTable, i)) {
+      languages.push_back(language);
+    }
+  }
+  if (languages.empty()) {
+    return;
+  }
+
+  std::string content =
+      "# Achievement names from the title's XDBF - written by the runtime at each start\n\n";
+  content += fmt::format("title_id = \"{:08X}\"\n", title_id);
+  for (const auto& entry : entries) {
+    content += fmt::format("\n[[achievements]]\nid = {}\ngamerscore = {}\n",
+                           static_cast<uint16_t>(entry.id),
+                           static_cast<uint16_t>(entry.gamerscore));
+    for (const XLanguage language : languages) {
+      const char* key = kNamesLanguageKeys[static_cast<uint32_t>(language)];
+      content += fmt::format("label_{} = {}\n", key,
+                             TomlQuote(db.GetStringTableEntry(language, entry.label_id)));
+      content += fmt::format("description_{} = {}\n", key,
+                             TomlQuote(db.GetStringTableEntry(language, entry.description_id)));
+      content += fmt::format("locked_{} = {}\n", key,
+                             TomlQuote(db.GetStringTableEntry(language, entry.unachieved_id)));
+    }
+  }
+
+  {
+    std::ifstream existing(path, std::ios::binary);
+    if (existing) {
+      std::string old_content((std::istreambuf_iterator<char>(existing)),
+                              std::istreambuf_iterator<char>());
+      if (old_content == content) {
+        return;
+      }
+    }
+  }
+
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(), ec);
+  std::filesystem::path temporary_path = path;
+  temporary_path += ".tmp";
+  {
+    std::ofstream file(temporary_path, std::ios::binary | std::ios::trunc);
+    if (!file) {
+      REXSYS_WARN("Achievement names: cannot write {}", temporary_path.string());
+      return;
+    }
+    file << content;
+    if (!file.good()) {
+      REXSYS_WARN("Achievement names: write failed {}", temporary_path.string());
+      return;
+    }
+  }
+  std::filesystem::remove(path, ec);
+  ec.clear();
+  std::filesystem::rename(temporary_path, path, ec);
+  if (ec) {
+    REXSYS_WARN("Achievement names: rename failed: {}", ec.message());
+    return;
+  }
+  REXSYS_INFO("Achievement names: wrote {} achievements x {} languages to {}", entries.size(),
+              languages.size(), path.string());
+}
+
+}  // namespace
+
 void KernelState::LoadAchievementsData() {
   std::vector<AchievementInfo> achievements;
 
@@ -326,6 +455,9 @@ void KernelState::LoadAchievementsData() {
     achievement_manager_.SetUnlockSavePath(user_root / "achievements" /
                                            fmt::format("{:08X}.toml", title_id()));
     achievement_manager_.LoadUnlockState();
+    if (db.is_valid()) {
+      WriteAchievementNames(db, title_id(), user_root / "achievements" / "names.toml");
+    }
   }
 }
 
