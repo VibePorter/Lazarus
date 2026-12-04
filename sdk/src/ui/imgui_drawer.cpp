@@ -24,6 +24,7 @@
 #include <rex/ui/window.h>
 #if REX_PLATFORM_SWITCH
 #include <rex/ui/switch_imgui_input.h>
+#include <switch.h>  // pl: the shared system font (toast font)
 #endif
 
 #include <imgui.h>
@@ -223,6 +224,45 @@ void ImGuiDrawer::Initialize() {
   }
 #endif
 
+  // Dunwall (2026-12-04): the achievement toast's font. The default font above has Latin-1 only at 10 px: an
+  // achievement named in Russian or Polish (the title's XDBF in the console's language) came out as boxes, and too small
+  // to read on the handheld screen. Added after the default font, so it stays the default for everything else.
+  {
+    static const ImWchar toast_ranges[] = {
+        0x0020, 0x00FF,  // Basic Latin + Latin-1 Supplement
+        0x0100, 0x017F,  // Latin Extended-A (Polish, Czech, Hungarian)
+        0x0400, 0x04FF,  // Cyrillic
+        0x2010, 0x205E,  // General Punctuation (dashes, quotes, ellipsis)
+        0,
+    };
+    constexpr float kToastFontPixels = 20.0f;
+    ImFontConfig toast_config;
+    toast_config.OversampleH = 2;
+    toast_config.OversampleV = 1;
+#if REX_PLATFORM_SWITCH
+    // The console's own UI font (decrypted TTF in pl's shared memory, which stays mapped while pl is initialised: the
+    // atlas is built from it later, so pl is never closed).
+    if (R_SUCCEEDED(plInitialize(PlServiceType_User))) {
+      PlFontData font{};
+      if (R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard)) && font.address && font.size) {
+        toast_config.FontDataOwnedByAtlas = false;
+        toast_font_ = io.Fonts->AddFontFromMemoryTTF(font.address, static_cast<int>(font.size), kToastFontPixels,
+                                                     &toast_config, toast_ranges);
+      }
+    }
+#elif REX_PLATFORM_WIN32
+    for (const char* path : {"C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf"}) {
+      if (std::filesystem::exists(path)) {
+        toast_font_ = io.Fonts->AddFontFromFileTTF(path, kToastFontPixels, &toast_config, toast_ranges);
+        break;
+      }
+    }
+#endif
+    if (!toast_font_) {
+      REXLOG_WARN("ImGui: no font for the achievement toast; it uses the default font (Latin-1 only)");
+    }
+  }
+
   if (font_setup_) {
     font_setup_(io.Fonts);
   }
@@ -365,6 +405,13 @@ void ImGuiDrawer::SetupFontTexture() {
   font_texture_ = immediate_drawer_->CreateTexture(width, height, ImmediateTextureFilter::kLinear,
                                                    true, reinterpret_cast<uint8_t*>(pixels));
   io.Fonts->TexID = reinterpret_cast<ImTextureID>(font_texture_.get());
+  // Dunwall (2026-12-04): whether the toast font has the scripts it is meant for (the Switch's shared font is assumed
+  // to cover Cyrillic and Latin Extended-A; a missing glyph would draw as '?').
+  if (toast_font_) {
+    REXLOG_INFO("ImGui: toast font {:.0f} px; Cyrillic {}, Latin Extended-A {}; atlas {}x{}", toast_font_->LegacySize,
+                toast_font_->IsGlyphInFont(0x0414) ? "yes" : "NO", toast_font_->IsGlyphInFont(0x0105) ? "yes" : "NO",
+                width, height);
+  }
 }
 
 void ImGuiDrawer::SetPresenter(Presenter* new_presenter) {

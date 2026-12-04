@@ -25,6 +25,8 @@
 #include <rex/ui/window.h>
 #include <rex/ui/window_listener.h>
 
+struct ImFont;
+
 namespace rex {
 namespace ui {
 
@@ -40,6 +42,11 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   ~ImGuiDrawer();
 
   ImGuiIO& GetIO();
+
+  // Dunwall (2026-12-04): the achievement toast's own font (Latin, Latin Extended-A and Cyrillic at a readable size:
+  // the Switch's shared system font, Segoe UI / Arial on Windows); null when none could be loaded (the default font is
+  // used then). The other overlays keep the default font.
+  ImFont* toast_font() const { return toast_font_; }
 
   // Per-overlay styling, patched by the consumer in OnConfigureStyle.
   Style& style() { return style_; }
@@ -95,6 +102,7 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   size_t z_order_;
   FontSetupCallback font_setup_;
   StyleSetupCallback style_setup_;
+  ImFont* toast_font_ = nullptr;
   Style style_;
 
   ImGuiContext* internal_state_ = nullptr;

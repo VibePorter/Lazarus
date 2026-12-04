@@ -67,6 +67,8 @@ The `ru/` profiles are the same plus `game_overlay_root` (the Russian files) and
 | `me2_subtitle_size` | subtitle size in percent; also *Options → Gameplay* |
 | `me2_fps_limit` | frame-rate cap: `-1` the game's own pacing (default), `0` the display's refresh rate, `N` a cap |
 | `me2_me1_import_le1_latin_names` | Legendary Edition saves: a Cyrillic first name in Latin letters (automatic unless the game is Russian) |
+| `ui_achievement_toasts` | the "Achievement Unlocked" pop-up (on in the profiles, also with `ui_dev_overlays` off; in the console's language, shown only while on screen). `ui_achievement_toast_test = <id>` shows one at start-up without unlocking it |
+| (`userdata/achievements/`) | `<TitleID>.toml` holds the unlocks; `names.toml` beside it lists every achievement's name, description and gamerscore in each of the game's languages, for store front-ends |
 
 ### Logs and diagnostics
 

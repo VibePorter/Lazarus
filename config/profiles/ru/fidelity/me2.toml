@@ -183,6 +183,9 @@ log_level = "info"
 log_async = true
 log_flush_interval = 2
 ui_dev_overlays = false
+# 2026-12-04 (from Dunwall): the "Achievement Unlocked" pop-up on its own, also with ui_dev_overlays = false
+# (drawn only while one is shown, in the console's language). false = no pop-ups.
+ui_achievement_toasts = true
 switch_profile_report = true
 # 2026-11-02 (user: smaller logs): the 10 s diagnostic reports stay out of me2.log (was ~2.2 MB per 20 min);
 # kept: the frame-rate report ("[renut] 10.", "[renut] game thread"), audio dropouts, image holds, saves,

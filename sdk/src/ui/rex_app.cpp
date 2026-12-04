@@ -70,9 +70,20 @@ void RexSwitchRedirectStderr(void);  // switch_crash_hooks.c
 // 2026-10-27 (ME2 port, user): the developer overlays off for players: the debug overlay (F3), the settings menu (F4),
 // the log console (`) and the achievements overlay (F7) and toasts. On the Switch L+R + d-pad up / right / down / left
 // sends those keys (switch_input_driver.cpp DispatchMenuShortcuts): the binds check the flag at each press.
+// Dunwall (2026-12-04): the achievement toasts are no longer part of it (ui_achievement_toasts below).
 REXCVAR_DEFINE_BOOL(ui_dev_overlays, true, "UI",
-                    "Debug overlay (F3), settings menu (F4), log console and achievements overlay / toasts "
+                    "Debug overlay (F3), settings menu (F4), log console and achievements overlay "
                     "(Switch: L+R + d-pad); false = none of them")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+// Dunwall (2026-12-04, user): the "Achievement Unlocked" pop-up on its own, also when ui_dev_overlays is off (the
+// players' settings). The dialog exists only while a pop-up is shown (created at the unlock, deleted ~1.5 s after the
+// last one has faded), so nothing is drawn through ImGui the rest of the time.
+REXCVAR_DEFINE_BOOL(ui_achievement_toasts, true, "UI",
+                    "Achievement unlock pop-ups (independent of ui_dev_overlays)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(ui_achievement_toast_test, 0, "UI",
+                     "Test: show the pop-up of this achievement id once at start-up, without unlocking it (0 = off)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REXCVAR_DEFINE_STRING(gpu_plugin, "", "GPU",
@@ -537,16 +548,32 @@ void ReXApp::LaunchModule() {
           [this](const rex::system::AchievementEvent& event) {
             rex::system::AchievementEvent copy = event;
             app_context().CallInUIThreadDeferred([this, copy]() {
-              if (!REXCVAR_GET(ui_dev_overlays)) return;  // no toasts either
+              if (!REXCVAR_GET(ui_achievement_toasts)) return;
               if (!achievement_notification_) {
                 achievement_notification_ = std::shared_ptr<ui::AchievementNotificationDialog>(
                     CreateAchievementNotificationDialog());
+                // Dunwall (2026-12-04): deleted again once it has shown everything (see ui_achievement_toasts).
+                // Called from its OnDraw, so the deletion is deferred out of the ImGui frame.
+                if (auto* dialog = achievement_notification_.get()) {
+                  dialog->SetIdleCallback([this, dialog]() {
+                    app_context().CallInUIThreadDeferred([this, dialog]() {
+                      if (achievement_notification_.get() == dialog && dialog->IsIdle())
+                        achievement_notification_.reset();
+                    });
+                  });
+                }
               }
               if (achievement_notification_) {
                 achievement_notification_->Push(copy);
               }
             });
           });
+    }
+    // Dunwall (2026-12-04): ui_achievement_toast_test shows one pop-up through the normal path.
+    if (const int32_t test_id = REXCVAR_GET(ui_achievement_toast_test); test_id > 0 && runtime_ &&
+        runtime_->kernel_state()) {
+      if (!achievements().ShowAchievementNotification(static_cast<uint32_t>(test_id)))
+        REXLOG_WARN("ui_achievement_toast_test: no achievement with id {}", test_id);
     }
 
     OnPreLaunchModule();

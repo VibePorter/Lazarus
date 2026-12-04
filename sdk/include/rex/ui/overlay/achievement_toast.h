@@ -34,12 +34,14 @@ class AchievementToastDialog : public AchievementNotificationDialog {
 
   // Thread-safe: safe to call from any thread, including guest threads.
   void Push(const rex::system::AchievementEvent& event) override;
+  bool IsIdle() override;
 
  protected:
   void OnDraw(ImGuiIO& io) override;
 
  private:
   static constexpr float kDisplaySeconds = 4.5f;
+  static constexpr float kIdleSeconds = 1.5f;  // empty this long -> NotifyIdle
 
   struct PendingToast {
     rex::system::AchievementEvent event;
@@ -49,6 +51,9 @@ class AchievementToastDialog : public AchievementNotificationDialog {
 
   std::mutex mutex_;
   std::deque<PendingToast> queue_;
+  // Dunwall (2026-12-04): when the queue last ran empty, and whether NotifyIdle has been called since the last Push.
+  std::optional<std::chrono::steady_clock::time_point> idle_since_;
+  bool idle_notified_ = false;
   AchievementIconCache icon_cache_;
 };
 
