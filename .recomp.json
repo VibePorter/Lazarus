@@ -1,0 +1,24 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Mass Effect 2",
+  "wikidata": "Q725057",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "original": {
+    "revision": "Title Update 2"
+  },
+  "project": "Lazarus",
+  "status": "in-progress",
+  "targets": [
+    "Switch"
+  ],
+  "toolchain": "ReXGlue",
+  "approach": "Static recompilation of the PowerPC code; the game's Direct3D calls replayed on deko3d",
+  "maintainers": [
+    {
+      "name": "VibePorter",
+      "link": "https://github.com/VibePorter"
+    }
+  ],
+  "notes": "No download: you build it from your own copy of the game and its title update."
+}
